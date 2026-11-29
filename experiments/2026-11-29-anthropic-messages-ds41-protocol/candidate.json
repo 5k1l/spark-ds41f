@@ -1,0 +1,10 @@
+{
+  "intended_variable": "Align Anthropic /v1/messages protocol and DeepSeek-V4.1 tokenizer encoding with official deepseek-recipe",
+  "configuration_delta": {
+    "recommended_serve_flag": "--limit-mm-per-prompt '{\"image\":128}'"
+  },
+  "source_delta": [
+    "vllm/0001-fix-anthropic-messages-thinking-tool-reference-inline-images.patch"
+  ],
+  "image_digest": "hotfix-overlay-verified-live-on-4-node-tp4-ring"
+}

@@ -1,0 +1,72 @@
+
+
+2026-11-25 17:41:40  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_attention` with `out_idx=None`
+2026-11-25 17:41:45  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_attention`
+2026-11-25 17:41:45  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_attention` with `out_idx=None`
+2026-11-25 17:41:49  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_attention`
+2026-11-25 17:41:49  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_swiglu_linear` with `out_idx=None`
+2026-11-25 17:41:53  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_swiglu_linear`
+2026-11-25 17:41:53  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_swiglu_linear` with `out_idx=None`
+2026-11-25 17:41:57  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_swiglu_linear`
+2026-11-25 17:41:57  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_gemv` with `out_idx=None`
+2026-11-25 17:41:59  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_gemv`
+=== CUDA SOURCE CHECKS ===
+swiglu_new has __expf: False has expf: True
+gemv_swiglu_new has __expf: False has expf: True
+attn_new pass_configs: {<PassConfigKey.TL_ENABLE_FAST_MATH: 'tl.enable_fast_math'>: False}
+attn_orig pass_configs: {<PassConfigKey.TL_ENABLE_FAST_MATH: 'tl.enable_fast_math'>: True}
+2026-11-25 17:42:02  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_linear` with `out_idx=None`
+2026-11-25 17:42:05  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_linear`
+2026-11-25 17:42:06  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `swiglu_forward_and_per_token_cast_kernel_cuda` with `out_idx=None`
+2026-11-25 17:42:08  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `swiglu_forward_and_per_token_cast_kernel_cuda`
+
+=== SWIGLU EPILOGUE (300 x 2816) ===
+  orig (__expf + bf16 silu)   : vs tile_kernels diff_bits=222510/844800 (26.3388%), vs FP64 rel_rms=2.368899e-03
+
+=== ATTENTION KERNEL (16 heads x 64) ===
+  rows=  77: orig rel=1.7348e-03 ulp= 9.87 (0.119ms) | new rel=1.7348e-03 ulp= 9.87 (0.121ms)
+  rows= 300: orig rel=1.7331e-03 ulp=11.21 (0.124ms) | new rel=1.7331e-03 ulp=11.21 (0.125ms)
+  rows= 576: orig rel=1.7310e-03 ulp=11.02 (0.143ms) | new rel=1.7310e-03 ulp=11.02 (0.146ms)
+  rows=1024: orig rel=1.7298e-03 ulp=15.01 (0.185ms) | new rel=1.7298e-03 ulp=15.01 (0.190ms)
+2026-11-25 17:42:16  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_gemv` with `out_idx=None`
+2026-11-25 17:42:18  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_gemv`
+
+=== GEMV SWIGLU (5 x 2816) === vs tile_kernels diff_bits=0/14080
+
+=== FULL 32-LAYER VIT (1024 dim, 16 heads, 2816 inter, 15x24=360 patches) ===
+2026-11-25 17:42:19  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_pad_columns` with `out_idx=None`
+2026-11-25 17:42:20  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_pad_columns`
+2026-11-25 17:42:20  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_linear` with `out_idx=None`
+2026-11-25 17:42:23  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_linear`
+2026-11-25 17:42:24  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_add_norm` with `out_idx=None`
+2026-11-25 17:42:25  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_add_norm`
+2026-11-25 17:42:25  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_add_norm` with `out_idx=None`
+2026-11-25 17:42:27  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_add_norm`
+2026-11-25 17:42:27  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_rope_qkv` with `out_idx=None`
+2026-11-25 17:42:29  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_rope_qkv`
+2026-11-25 17:42:29  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_linear` with `out_idx=None`
+2026-11-25 17:42:31  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_linear`
+2026-11-25 17:42:32  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_linear` with `out_idx=None`
+2026-11-25 17:42:34  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_linear`
+2026-11-25 17:42:34  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_linear` with `out_idx=None`
+2026-11-25 17:42:37  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_linear`
+2026-11-25 17:42:37  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_linear` with `out_idx=None`
+2026-11-25 17:42:40  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_linear`
+2026-11-25 17:42:41  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_rope_qkv` with `out_idx=None`
+2026-11-25 17:42:42  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_rope_qkv`
+2026-11-25 17:42:43  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_attention` with `out_idx=None`
+2026-11-25 17:42:47  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_attention`
+2026-11-25 17:42:47  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_attention` with `out_idx=None`
+2026-11-25 17:42:51  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_attention`
+2026-11-25 17:42:51  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_linear` with `out_idx=None`
+2026-11-25 17:42:54  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_linear`
+2026-11-25 17:42:55  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_swiglu_linear` with `out_idx=None`
+2026-11-25 17:42:58  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_swiglu_linear`
+2026-11-25 17:42:58  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_swiglu_linear` with `out_idx=None`
+2026-11-25 17:43:02  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_swiglu_linear`
+2026-11-25 17:43:02  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:137): TileLang begins to compile kernel `vision_linear` with `out_idx=None`
+2026-11-25 17:43:05  [TileLang:tilelang.jit.kernel:INFO] (kernel.py:145): TileLang completes to compile kernel `vision_linear`
+  CURRENT (orig vision.py, TP4)         : rel_rms=2.444006e-02, max_abs=0.14062
+  FIX-1   (patched vision.py, TP4)      : rel_rms=2.381187e-02, max_abs=0.14062
+  FIX-2   (orig vision.py, TP1/DP)      : rel_rms=2.371095e-02, max_abs=0.14062
+  FIX-1+2 (patched vision.py, TP1/DP)   : rel_rms=2.312112e-02, max_abs=0.13379

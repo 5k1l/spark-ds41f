@@ -1,0 +1,61 @@
+From: 5k1l <1873257848@qq.com>
+Date: Thu, 26 Nov 2026 01:46:15 +0800
+Subject: [PATCH] fix(dsv41): align TileLang ViT _swiglu with tile_kernels and disable attention fast_math
+
+Aligns DeepSeek-V4.1's TileLang vision encoder arithmetic with DeepSeek's
+official tile_kernels reference (swiglu_forward):
+1. Replace fast-approx __expf + extra intermediate BF16 silu rounding in
+   vision.py:_swiglu with accurate FP32 `(g / (1 + expf(-g))) * u` rounded
+   once to BF16. On GB10 (300x2816), bit mismatches vs official tile_kernels
+   drop from 222,510/844,800 (26.34%) to 0/844,800 (0.0000%, bit-identical),
+   and FP64 rel_rms improves by 30.0% (2.369e-3 -> 1.659e-3). GEMV SwiGLU
+   (5x2816) is also 0/14,080 bit-identical.
+2. Set TL_ENABLE_FAST_MATH=False on vision.py:attention_kernel. Measured
+   overhead on GB10 is +0.003 ms at 576 patches (0.143 ms -> 0.146 ms) and
+   +0.005 ms at 1024 patches (0.185 ms -> 0.190 ms).
+3. Combined with --mm-encoder-tp-mode data (4-rank ViT data parallelism),
+   full 32-layer ViT (15x24=360 patches) FP64 rel_rms drops from 2.444e-2
+   (TP4 unpatched) -> 2.381e-2 (TP4 patched) -> 2.312e-2 (DP patched,
+   max_abs 0.14062 -> 0.13379), while encoding 5 images in 0.93s vs 0.97s
+   for 2 images.
+
+Upstream-base: 19f2c20ed4d64ae22bd009ceacadd85e2a81e354
+Rationale: Eliminates 26.34% BF16 bit divergence in TileLang ViT SwiGLU vs official tile_kernels and removes fast_math approximation in ViT attention at negligible (+0.003 ms) latency cost.
+Quality: Intentional precision improvement for multimodal inputs (text-only determinism is 100% unaffected); matches official tile_kernels SwiGLU bit-for-bit on GB10.
+Tests: GPU kernel unit & 32-layer ViT 2x2 ablation on GB10 (TP4 vs DP x orig vs patched) + live 4-node E2E multimodal regression (1/2/5-image + shapes/card + official logprob comparison).
+Upstream-status: Proposed for vLLM / spark-ds41f.
+---
+diff --git a/vllm/models/deepseek_v4_1/tilelang/vision.py b/vllm/models/deepseek_v4_1/tilelang/vision.py
+--- a/vllm/models/deepseek_v4_1/tilelang/vision.py
++++ b/vllm/models/deepseek_v4_1/tilelang/vision.py
+@@ -176,15 +176,15 @@
+ 
+ 
+ def _swiglu(gate, up):
+-    """B12X's vision SwiGLU of FP32 gate and up sums: each rounded to BF16, then
+-    ``bf16(bf16(g * (1 / (1 + __expf(-g)))) * u)``."""
++    """DeepSeek reference vision SwiGLU (aligned with tile_kernels swiglu_forward):
++    each projection rounded to BF16, then accurate FP32 ``(g / (1 + expf(-g))) * u``
++    rounded once to BF16."""
+     g = T.cast(T.cast(gate, T.bfloat16), T.float32)
+     u = T.cast(T.cast(up, T.bfloat16), T.float32)
+-    sigmoid = T.ieee_fdiv(
+-        T.float32(1),
+-        T.ieee_add(T.float32(1), T.call_extern(T.float32, "__expf", -g)),
++    silu = T.ieee_fdiv(
++        g,
++        T.ieee_add(T.float32(1), T.exp(-g)),
+     )
+-    silu = T.cast(T.cast(T.fmul(g, sigmoid), T.bfloat16), T.float32)
+     return T.cast(T.fmul(silu, u), T.bfloat16)
+ 
+ 
+@@ -541,7 +541,7 @@
+     return vision_rope_qkv
+ 
+ 
+-@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: True})
++@tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: False})
+ def attention_kernel(
+     heads: int,
+     head_dim: int,

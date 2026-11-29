@@ -1,0 +1,590 @@
+From: 5k1l <1873257848@qq.com>
+Date: Thu, 26 Nov 2026 02:35:39 +0800
+Subject: [PATCH] fix(anthropic,dsv41): align thinking, tool_reference/tool_addition, inline tool_result images, and block joins
+
+Fixes multiple Anthropic Messages API (/v1/messages) and DeepSeek-V4.1
+tokenizer encoding mismatches against DeepSeek's official deepseek-recipe
+observed in Claude Code agentic sessions (rebased onto vLLM 0851):
+
+1. Protocol schema (anthropic/protocol.py):
+   - Accept thinking (enabled/disabled/adaptive + budget_tokens), output_config
+     on count_tokens, effort="none"/"minimal"/"ultra", and block types
+     document, tool_addition, server_tool_use, web_search_tool_result.
+2. Anthropic serving (anthropic/serving.py):
+   - Propagate explicit thinking precedence over output_config.effort="none"
+     (matching deepseek-recipe resolve_thinking_mode).
+   - Preserve inline images, tool_reference, and tool_addition inside
+     tool_result and mid-conversation system messages.
+   - Join multi-block system and thinking blocks with "\n\n" (matching
+     official prompt rendering) and strip x-anthropic-billing-header
+     case-insensitively to preserve prefix caching.
+3. DeepSeek-V4.1 tokenizer & encoding (deepseek_v41.py, deepseek_v41_encoding.py):
+   - Support system messages carrying tool_reference -> added_tools.
+   - Expand tool_reference blocks in user/tool_result turns into a subsequent
+     mid-conversation system message carrying "### Updated Tool Schemas",
+     matching official deepseek-recipe byte-for-byte instead of wrapping
+     inline <tool_schema> tags inside the tool result text.
+
+Upstream-base: 19f2c20ed4d64ae22bd009ceacadd85e2a81e354
+Rationale: Closes wire-level prompt and tool-calling drift between vLLM /v1/messages and api.deepseek.com for Claude Code multi-turn deferred-tool and multimodal workflows.
+Quality: Pure Anthropic entrypoint and prompt-encoding parity fix; existing OpenAI /v1/chat/completions fixtures and model arithmetic are unchanged.
+Tests: 10/10 container unit tests (T1..T10, byte-for-byte tool_reference parity with deepseek-recipe, inline tool_result PIL mm_data, thinking/effort precedence) + 17/17 live E2E /v1/messages checks against api.deepseek.com passed.
+Upstream-status: Proposed for vLLM / spark-ds41f (rebased onto 0851).
+---
+diff --git a/vllm/entrypoints/anthropic/protocol.py b/vllm/entrypoints/anthropic/protocol.py
+--- a/vllm/entrypoints/anthropic/protocol.py
++++ b/vllm/entrypoints/anthropic/protocol.py
+@@ -39,24 +39,29 @@
+     type: Literal[
+         "text",
+         "image",
++        "document",
+         "tool_use",
+         "tool_result",
+         "tool_reference",
++        "tool_addition",
++        "server_tool_use",
++        "web_search_tool_result",
+         "thinking",
+         "redacted_thinking",
+     ]
+     text: str | None = None
+-    # For image content
++    # For image / document content
+     source: dict[str, Any] | None = None
+     # For tool use/result
+     id: str | None = None
+     tool_use_id: str | None = None
+     name: str | None = None
+     input: dict[str, Any] | None = None
+-    content: str | list[dict[str, Any]] | None = None
++    content: str | list[dict[str, Any]] | dict[str, Any] | None = None
+     is_error: bool | None = None
+-    # For tool_reference content
++    # For tool_reference / tool_addition content
+     tool_name: str | None = None
++    tool: dict[str, Any] | None = None
+     # For thinking content
+     thinking: str | None = None
+     signature: str | None = None
+@@ -109,12 +114,22 @@
+ 
+     json_schema: dict[str, Any] | None = Field(default=None, alias="schema")
+     type: Literal["json_schema"] = "json_schema"
++
++
++class AnthropicThinking(BaseModel):
++    """Thinking configuration for Anthropic Messages API"""
+ 
++    type: Literal["enabled", "disabled", "adaptive"]
++    budget_tokens: int | None = None
+ 
++
+ class AnthropicOutputConfig(BaseModel):
+     """Configuration options for the model's output, such as the output format."""
+ 
+-    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
++    effort: (
++        Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
++        | None
++    ) = None
+     format: AnthropicJsonOutputFormat | None = None
+ 
+ 
+@@ -132,6 +147,7 @@
+     stream: bool | None = False
+     system: str | list[AnthropicContentBlock] | None = None
+     temperature: float | None = None
++    thinking: AnthropicThinking | None = None
+     tool_choice: AnthropicToolChoice | None = None
+     tools: list[AnthropicTool] | None = None
+     top_k: int | None = None
+@@ -269,7 +285,9 @@
+ 
+     model: str
+     messages: list[AnthropicMessage]
++    output_config: AnthropicOutputConfig | None = None
+     system: str | list[AnthropicContentBlock] | None = None
++    thinking: AnthropicThinking | None = None
+     tool_choice: AnthropicToolChoice | None = None
+     tools: list[AnthropicTool] | None = None
+ 
+diff --git a/vllm/entrypoints/anthropic/serving.py b/vllm/entrypoints/anthropic/serving.py
+--- a/vllm/entrypoints/anthropic/serving.py
++++ b/vllm/entrypoints/anthropic/serving.py
+@@ -41,6 +41,7 @@
+     ChatCompletionRequest,
+     ChatCompletionResponse,
+     ChatCompletionStreamResponse,
++    ChatCompletionThinkingParam,
+     ChatCompletionToolsParam,
+ )
+ from vllm.entrypoints.openai.chat_completion.serving import OpenAIServingChat
+@@ -306,7 +307,7 @@
+                     if block.type == "text" and block.text:
+                         # Strip Claude Code's attribution header which contains
+                         # a per-request hash that defeats prefix caching.
+-                        if block.text.startswith("x-anthropic-billing-header"):
++                        if block.text.lower().startswith("x-anthropic-billing-header"):
+                             continue
+                         system_parts.append(block.text)
+ 
+@@ -322,23 +323,78 @@
+                     system_parts.append(text)
+ 
+         if system_parts:
+-            openai_messages.append({"role": "system", "content": "".join(system_parts)})
++            openai_messages.append({"role": "system", "content": "\n\n".join(system_parts)})
++
++    @staticmethod
++    def _format_unsupported_document(source: dict[str, Any] | None) -> str:
++        media_type = (
++            source.get("media_type") if isinstance(source, dict) else None
++        ) or "unknown"
++        return f"[Unsupported document type: {media_type}]"
+ 
+     @classmethod
+     def _extract_system_text(cls, msg) -> str | None:
+         """Extract text from a system message, stripping billing headers."""
+         if isinstance(msg.content, str):
+             text = msg.content
+-            if text.startswith("x-anthropic-billing-header"):
++            if text.lower().startswith("x-anthropic-billing-header"):
+                 return None
+             return text
+         parts: list[str] = []
+         for block in msg.content:
+             if block.type == "text" and block.text:
+-                if block.text.startswith("x-anthropic-billing-header"):
++                if block.text.lower().startswith("x-anthropic-billing-header"):
+                     continue
+                 parts.append(block.text)
+-        return "".join(parts) if parts else None
++            elif block.type == "document":
++                parts.append(cls._format_unsupported_document(block.source))
++        return "\n\n".join(parts) if parts else None
++
++    @classmethod
++    def _convert_inline_system_content(
++        cls, msg, *, allow_tool_addition: bool
++    ) -> str | list[dict[str, Any]] | None:
++        """Convert an inline system message, preserving tool_addition, image,
++        and document blocks while stripping billing headers."""
++        if isinstance(msg.content, str):
++            text = msg.content
++            if text.lower().startswith("x-anthropic-billing-header"):
++                return None
++            return text
++        parts: list[dict[str, Any]] = []
++        text_parts: list[str] = []
++        has_structured = False
++        for block in msg.content:
++            if block.type == "text" and block.text:
++                if block.text.lower().startswith("x-anthropic-billing-header"):
++                    continue
++                text_parts.append(block.text)
++                parts.append({"type": "text", "text": block.text})
++            elif block.type == "image" and block.source:
++                image_url = cls._convert_image_source_to_url(block.source)
++                if image_url:
++                    has_structured = True
++                    parts.append(
++                        {"type": "image_url", "image_url": {"url": image_url}}
++                    )
++            elif block.type == "document":
++                doc_text = cls._format_unsupported_document(block.source)
++                text_parts.append(doc_text)
++                parts.append({"type": "text", "text": doc_text})
++            elif block.type == "tool_addition" and allow_tool_addition:
++                ref_name = None
++                if isinstance(block.tool, dict):
++                    ref_name = block.tool.get("name") or block.tool.get("tool_name")
++                if not ref_name:
++                    ref_name = block.tool_name or block.name
++                if ref_name:
++                    has_structured = True
++                    parts.append({"type": "tool_reference", "name": ref_name})
++        if not parts:
++            return None
++        if has_structured:
++            return parts
++        return "\n\n".join(text_parts)
+ 
+     @classmethod
+     def _convert_messages(
+@@ -350,22 +406,22 @@
+     ) -> None:
+         """Convert Anthropic messages to OpenAI format"""
+         for msg in messages:
+-            # Handle system messages in-place: extract text, strip billing
+-            # headers, and only emit if there is real content.  This avoids
+-            # going through _convert_block / _convert_message_content which
+-            # doesn't strip billing headers and may produce messages with
+-            # no "content" key.
++            # Handle system messages in-place: extract text/images/tool_addition,
++            # strip billing headers, and only emit if there is real content.
+             if msg.role == "system":
+                 if inline_system == InlineSystemMode.MERGE:
+                     continue  # already merged into top-level by _convert_system_message
+-                text = cls._extract_system_text(msg)
+-                if text:
++                content = cls._convert_inline_system_content(
++                    msg,
++                    allow_tool_addition=(inline_system == InlineSystemMode.KEEP),
++                )
++                if content is not None:
+                     role = (
+                         "user"
+                         if inline_system == InlineSystemMode.AS_USER
+                         else "system"
+                     )
+-                    openai_messages.append({"role": role, "content": text})
++                    openai_messages.append({"role": role, "content": content})
+                 continue
+ 
+             openai_msg: dict[str, Any] = {"role": msg.role}  # type: ignore
+@@ -401,7 +457,7 @@
+             )
+ 
+         if reasoning_parts:
+-            openai_msg["reasoning"] = "".join(reasoning_parts)
++            openai_msg["reasoning"] = "\n\n".join(reasoning_parts)
+ 
+         if tool_calls:
+             openai_msg["tool_calls"] = tool_calls  # type: ignore
+@@ -430,13 +486,21 @@
+         elif block.type == "image" and block.source:
+             image_url = cls._convert_image_source_to_url(block.source)
+             content_parts.append({"type": "image_url", "image_url": {"url": image_url}})
++        elif block.type == "document":
++            content_parts.append(
++                {
++                    "type": "text",
++                    "text": cls._format_unsupported_document(block.source),
++                }
++            )
+         elif block.type == "thinking" and block.thinking is not None:
+             reasoning_parts.append(block.thinking)
+-        elif block.type == "redacted_thinking":
+-            # Redacted thinking blocks contain safety-filtered reasoning.
+-            # We skip them as the content is opaque (base64 'data' field),
+-            # but accepting the block prevents a validation error when the
+-            # client echoes back the full assistant message.
++        elif block.type in (
++            "redacted_thinking",
++            "server_tool_use",
++            "web_search_tool_result",
++        ):
++            # Opaque/server-side blocks echoed in conversation history are skipped.
+             pass
+         elif block.type == "tool_use":
+             cls._convert_tool_use_block(block, tool_calls)
+@@ -481,43 +545,44 @@
+     def _convert_user_tool_result(
+         cls, block, openai_messages: list[dict[str, Any]]
+     ) -> None:
+-        """Convert user tool_result with text and image support"""
+-        tool_text = ""
+-        tool_image_urls: list[str] = []
+-        tool_reference: list[dict[str, Any]] = []
+-
++        """Convert user tool_result with inline text, image, document, and
++        tool_reference support."""
+         if isinstance(block.content, str):
+-            tool_text = block.content
++            tool_content: str | list[dict[str, Any]] = block.content
+         elif isinstance(block.content, list):
++            tool_parts: list[dict[str, Any]] = []
+             text_parts: list[str] = []
++            has_structured = False
+             for item in block.content:
+                 if not isinstance(item, dict):
+                     continue
+                 item_type = item.get("type")
+                 if item_type == "text":
+-                    text_parts.append(item.get("text", ""))
++                    text = item.get("text", "")
++                    text_parts.append(text)
++                    tool_parts.append({"type": "text", "text": text})
++                elif item_type == "document":
++                    doc_text = cls._format_unsupported_document(item.get("source"))
++                    text_parts.append(doc_text)
++                    tool_parts.append({"type": "text", "text": doc_text})
+                 elif item_type == "image":
+                     source = item.get("source", {})
+                     url = cls._convert_image_source_to_url(source)
+                     if url:
+-                        tool_image_urls.append(url)
++                        has_structured = True
++                        tool_parts.append(
++                            {"type": "image_url", "image_url": {"url": url}}
++                        )
+                 elif item_type == "tool_reference":
+                     ref_name = item.get("tool_name") or item.get("name")
+                     if ref_name:
+-                        tool_reference.append(
++                        has_structured = True
++                        tool_parts.append(
+                             {"type": "tool_reference", "name": ref_name}
+                         )
+-            tool_text = "\n".join(text_parts)
+-
+-        if tool_reference and tool_text:
+-            tool_content: str | list[dict[str, Any]] = [
+-                {"type": "text", "text": tool_text},
+-                *tool_reference,
+-            ]
+-        elif tool_reference:
+-            tool_content = tool_reference
++            tool_content = tool_parts if has_structured else "\n\n".join(text_parts)
+         else:
+-            tool_content = tool_text or ""
++            tool_content = ""
+ 
+         openai_messages.append(
+             {
+@@ -527,17 +592,6 @@
+             }
+         )
+ 
+-        if tool_image_urls:
+-            openai_messages.append(
+-                {
+-                    "role": "user",
+-                    "content": [  # type: ignore[dict-item]
+-                        {"type": "image_url", "image_url": {"url": img}}
+-                        for img in tool_image_urls
+-                    ],
+-                }
+-            )
+-
+     @classmethod
+     def _build_base_request(
+         cls,
+@@ -574,11 +628,14 @@
+         req: ChatCompletionRequest,
+         anthropic_request: AnthropicMessagesRequest | AnthropicCountTokensRequest,
+     ) -> None:
+-        """Handle output configuration such as output format and effort"""
+-        if isinstance(anthropic_request, AnthropicCountTokensRequest):
+-            return
++        """Handle thinking mode, reasoning effort, and output format."""
+         output_config: AnthropicOutputConfig | None = anthropic_request.output_config
+-        if output_config and output_config.format and output_config.format.json_schema:
++        if (
++            not isinstance(anthropic_request, AnthropicCountTokensRequest)
++            and output_config
++            and output_config.format
++            and output_config.format.json_schema
++        ):
+             req.response_format = ResponseFormat(
+                 type=output_config.format.type,
+                 json_schema=JsonSchemaResponseFormat(
+@@ -586,8 +643,23 @@
+                     name=output_config.format.type,
+                 ),
+             )
+-        if output_config and output_config.effort is not None:
+-            req.reasoning_effort = output_config.effort
++
++        thinking = anthropic_request.thinking
++        effort = output_config.effort if output_config else None
++        if thinking is not None:
++            if thinking.type == "disabled":
++                req.thinking = ChatCompletionThinkingParam(type="disabled")
++                req.reasoning_effort = None
++            else:
++                # "enabled" or "adaptive": explicit thinking takes precedence
++                # over effort="none" (matches deepseek-recipe resolve_thinking_mode).
++                req.thinking = ChatCompletionThinkingParam(type="enabled")
++                if effort is not None and effort != "none":
++                    req.reasoning_effort = effort
++                else:
++                    req.reasoning_effort = None
++        elif effort is not None:
++            req.reasoning_effort = effort
+ 
+     @classmethod
+     def _handle_streaming_options(
+diff --git a/vllm/tokenizers/deepseek_v41.py b/vllm/tokenizers/deepseek_v41.py
+--- a/vllm/tokenizers/deepseek_v41.py
++++ b/vllm/tokenizers/deepseek_v41.py
+@@ -402,17 +402,44 @@
+             raise ValueError(f"Invalid role: {role}")
+         if role == "developer":
+             message["role"] = "system"
++            role = "system"
+         if message.get("reasoning") is not None:
+             message["reasoning_content"] = message["reasoning"]
+         elif "reasoning" in message and "reasoning_content" not in message:
+             message["reasoning_content"] = None
+         content = message.get("content")
+         if isinstance(content, list):
+-            has_tool_ref = role == "tool" and any(
++            has_tool_ref = role in ("tool", "system") and any(
+                 isinstance(block, Mapping) and block.get("type") == "tool_reference"
+                 for block in content
+             )
+-            if has_tool_ref:
++            if has_tool_ref and role == "system":
++                parts = []
++                added_tools: list[str] = []
++                for block in content:
++                    if not isinstance(block, Mapping):
++                        raise ValueError(
++                            "DeepSeek V4.1 supports text and image content only; "
++                            f"got {type(block).__name__!r}"
++                        )
++                    part_type = block.get("type")
++                    if part_type in ("text", "input_text", "output_text"):
++                        parts.append(block.get("text") or "")
++                    elif part_type in ("image_url", "input_image", "image_pil"):
++                        parts.append(IMAGE_PLACEHOLDER)
++                    elif part_type == "tool_reference":
++                        ref_name = block.get("name") or block.get("tool_name") or ""
++                        if ref_name:
++                            added_tools.append(str(ref_name))
++                    else:
++                        raise ValueError(
++                            "DeepSeek V4.1 supports text and image content only; "
++                            f"got {part_type!r}"
++                        )
++                message["content"] = "\n\n".join(parts)
++                if added_tools:
++                    message["added_tools"] = added_tools
++            elif has_tool_ref:
+                 structured_parts: list[dict[str, Any]] = []
+                 for block in content:
+                     if not isinstance(block, Mapping):
+diff --git a/vllm/tokenizers/deepseek_v41_encoding.py b/vllm/tokenizers/deepseek_v41_encoding.py
+--- a/vllm/tokenizers/deepseek_v41_encoding.py
++++ b/vllm/tokenizers/deepseek_v41_encoding.py
+@@ -652,6 +652,20 @@
+         prompt += system_msg_template.format(content=content or "")
+         if tools:
+             prompt += "\n\n" + render_tools(tools)
++        added_tools = msg.get("added_tools")
++        if added_tools:
++            resolved_schemas: List[Dict[str, Any]] = []
++            for entry in added_tools:
++                if isinstance(entry, str):
++                    schema = tool_catalog.get(entry) if tool_catalog else None
++                    if schema is not None:
++                        resolved_schemas.append(schema)
++                elif isinstance(entry, dict):
++                    schema, _ = _normalize_tool_entry(entry)
++                    resolved_schemas.append(schema)
++            if resolved_schemas:
++                schemas_str = "\n".join(to_json(s) for s in resolved_schemas)
++                prompt += f"\n\n### Updated Tool Schemas\n\n{schemas_str}"
+         if response_format:
+             prompt += "\n\n" + response_format_template.format(
+                 schema=to_json(response_format)
+@@ -678,16 +692,7 @@
+                                 text_parts.append(b.get("text") or "")
+                             elif b_type == "tool_reference":
+                                 ref_name = b.get("name") or b.get("tool_name") or ""
+-                                schema = (
+-                                    tool_catalog.get(ref_name)
+-                                    if tool_catalog and ref_name
+-                                    else None
+-                                )
+-                                if schema is not None:
+-                                    text_parts.append(
+-                                        f"<tool_schema>\n{to_json(schema)}\n</tool_schema>"
+-                                    )
+-                                elif ref_name:
++                                if ref_name:
+                                     text_parts.append(ref_name)
+                             else:
+                                 text_parts.append(f"[Unsupported {b_type}]")
+@@ -831,6 +836,57 @@
+             result.append(msg)
+ 
+     return result
++
++
++def _expand_tool_reference_systems(
++    messages: List[Dict[str, Any]],
++    tool_catalog: Dict[str, Dict[str, Any]],
++    *,
++    index_offset: int = 0,
++) -> List[Dict[str, Any]]:
++    """Expand tool_reference blocks in user/tool_result turns into a subsequent
++    mid-conversation system message carrying Updated Tool Schemas, matching
++    Official deepseek-recipe conversion, and drop mid-conversation system
++    messages whose content and resolved added_tools are both empty."""
++    expanded: List[Dict[str, Any]] = []
++    for idx, msg in enumerate(messages):
++        role = msg.get("role")
++        if (
++            role == "system"
++            and (idx + index_offset) > 0
++            and msg.get("added_tools") is not None
++        ):
++            resolved = [
++                entry
++                for entry in msg["added_tools"]
++                if (isinstance(entry, str) and entry in tool_catalog)
++                or isinstance(entry, dict)
++            ]
++            if not (msg.get("content") or "") and not resolved:
++                continue
++        expanded.append(msg)
++        if role == "user" and msg.get("content_blocks") and tool_catalog:
++            referenced: List[str] = []
++            for block in msg["content_blocks"]:
++                if block.get("type") != "tool_result":
++                    continue
++                tool_content = block.get("content")
++                if not isinstance(tool_content, list):
++                    continue
++                for sub in tool_content:
++                    if isinstance(sub, dict) and sub.get("type") == "tool_reference":
++                        ref_name = sub.get("name") or sub.get("tool_name") or ""
++                        if ref_name and ref_name in tool_catalog:
++                            referenced.append(ref_name)
++            if referenced:
++                expanded.append(
++                    {
++                        "role": "system",
++                        "content": "",
++                        "added_tools": referenced,
++                    }
++                )
++    return expanded
+ 
+ 
+ def encode_messages(
+@@ -851,6 +907,18 @@
+         context = merge_tool_messages(context)
+         context = sort_tool_results_by_call_order(context)
+ 
++    tool_catalog: Dict[str, Dict[str, Any]] = {}
++    for m in context + messages:
++        if m.get("tools"):
++            _, msg_catalog = _collect_tools(m["tools"])
++            tool_catalog.update(msg_catalog)
++
++    if context:
++        context = _expand_tool_reference_systems(context, tool_catalog, index_offset=0)
++    messages = _expand_tool_reference_systems(
++        messages, tool_catalog, index_offset=len(context)
++    )
++
+     full_messages = context + messages
+ 
+     parts: List[str] = (
+@@ -879,12 +947,6 @@
+         num_to_render = len(messages)
+         context_len = len(context)
+ 
+-    tool_catalog: Dict[str, Dict[str, Any]] = {}
+-    for m in full_messages:
+-        if m.get("tools"):
+-            _, msg_catalog = _collect_tools(m["tools"])
+-            tool_catalog.update(msg_catalog)
+-
+     for idx in range(num_to_render):
+         parts.append(
+             render_message(

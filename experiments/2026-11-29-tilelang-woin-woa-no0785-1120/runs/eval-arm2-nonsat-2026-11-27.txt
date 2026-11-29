@@ -1,0 +1,66 @@
+=== Running Expanded Non-Saturated Matrix (23 probes x 2 repeats x 2 backends) ===
+  [A_short_text     ] A1_village_think_max               | in=54/54 step=0/0 pfx=1 | p1=0.4853 H=0.9201 | FLIP! Δtop1=0.51529 Δlo=0.762 | KL_cross=0.09585 (sp_self=0.0, of_self=0.01524) | of=('用户', -0.72301) sp=('We', -0.50752)
+  [A_short_text     ] A2_village_think_low               | in=57/57 step=0/0 pfx=1 | p1=0.9999 H=0.0009 | same  Δtop1=5e-05 Δlo=0.0225 | KL_cross=5e-05 (sp_self=0.0, of_self=0.0) | of=('用户', -9e-05) sp=('用户', -0.00014)
+  [A_short_text     ] A3_window_x_code_nothink           | in=68/68 step=0/0 pfx=1 | p1=0.9427 H=0.2932 | same  Δtop1=0.09978 Δlo=1.3313 | KL_cross=0.05686 (sp_self=0.0, of_self=0.01577) | of=('`', -0.059) sp=('`', -0.14512)
+  [A_short_text     ] A4_roof_eave_gap_nothink           | in=82/82 step=0/0 pfx=1 | p1=0.9426 H=0.2907 | same  Δtop1=0.03549 Δlo=0.1734 | KL_cross=0.01456 (sp_self=0.0, of_self=0.00471) | of=('The', -0.05908) sp=('The', -0.1065)
+  [A_short_text     ] A5_arch_choice_3way_nothink        | in=67/67 step=0/0 pfx=1 | p1=0.9434 H=0.2229 | same  Δtop1=0.0465 Δlo=0.8446 | KL_cross=0.02815 (sp_self=0.0, of_self=0.0429) | of=('C', -0.05824) sp=('C', -0.14184)
+  [A_short_text     ] A6_code_split_choice_nothink       | in=52/52 step=0/0 pfx=1 | p1=0.9998 H=0.0024 | same  Δtop1=6e-05 Δlo=-0.1466 | KL_cross=2e-05 (sp_self=0.0, of_self=1e-05) | of=('SP', -0.00025) sp=('SP', -0.00022)
+  [A_short_text     ] A7_random_letter_4way_nothink      | in=32/32 step=0/0 pfx=1 | p1=0.6733 H=0.6551 | FLIP! Δtop1=0.49276 Δlo=0.916 | KL_cross=0.18913 (sp_self=0.0, of_self=0.05817) | of=('C', -0.39552) sp=('B', -0.61329)
+  [A_short_text     ] A8_threejs_roof_geometry_think_high | in=70/70 step=0/0 pfx=1 | p1=1.0 H=0.0002 | same  Δtop1=1e-05 Δlo=0.2118 | KL_cross=1e-05 (sp_self=0.0, of_self=0.0) | of=('We', -2e-05) sp=('We', -2e-05)
+  [B_decode_depth   ] B0_decode_step0                    | in=47/47 step=0/0 pfx=1 | p1=0.9969 H=0.0214 | same  Δtop1=0.00407 Δlo=0.8795 | KL_cross=0.00155 (sp_self=0.0, of_self=0.0) | of=('C', -0.00306) sp=('C', -0.00713)
+  [B_decode_depth   ] B1_decode_step2                    | in=55/55 step=2/2 pfx=1 | p1=0.9683 H=0.1434 | same  Δtop1=0.0342 Δlo=0.7322 | KL_cross=0.01079 (sp_self=0.0, of_self=0.0) | of=(' C', -0.03217) sp=(' C', -0.06637)
+  [B_decode_depth   ] B2_decode_step6                    | in=60/60 step=7/7 pfx=1 | p1=0.7274 H=0.5936 | same  Δtop1=0.14047 Δlo=0.4371 | KL_cross=0.02066 (sp_self=0.0, of_self=0.0) | of=(' C', -0.31822) sp=(' C', -0.45869)
+  [B_decode_depth   ] B3_decode_step12                   | in=63/63 step=10/10 pfx=1 | p1=0.7811 H=0.534 | same  Δtop1=0.08213 Δlo=-0.8397 | KL_cross=0.02729 (sp_self=0.0, of_self=0.025) | of=(' C', -0.247) sp=(' C', -0.11494)
+  [B_decode_depth   ] B4_decode_step22                   | in=73/73 step=20/20 pfx=1 | p1=0.5952 H=0.6798 | same  Δtop1=0.02971 Δlo=0.071 | KL_cross=0.00071 (sp_self=0.0, of_self=0.0) | of=(' B', -0.51886) sp=(' B', -0.54857)
+  [C_context_scaling] C0_ctx_0.1k                        | in=70/70 step=0/0 pfx=1 | p1=0.9394 H=0.2363 | same  Δtop1=0.01455 Δlo=0.3166 | KL_cross=0.0019 (sp_self=0.0, of_self=0.00192) | of=('C', -0.06251) sp=('C', -0.08534)
+  [C_context_scaling] C1_ctx_4k                          | in=4861/4861 step=0/0 pfx=1 | p1=0.5047 H=1.1425 | FLIP! Δtop1=0.30809 Δlo=0.4035 | KL_cross=0.11241 (sp_self=0.0, of_self=0.03214) | of=('B', -0.68386) sp=('C', -0.82817)
+  [C_context_scaling] C2_ctx_32k                         | in=39421/39421 step=0/0 pfx=1 | p1=0.5111 H=1.0209 | FLIP! Δtop1=0.17678 Δlo=-0.0964 | KL_cross=0.05385 (sp_self=0.0, of_self=0.03053) | of=('B', -0.67124) sp=('B', -0.58204)
+  [C_context_scaling] C3_ctx_160k                        | in=190405/190405 step=0/0 pfx=1 | p1=0.6923 H=0.7596 | same  Δtop1=0.28274 Δlo=0.721 | KL_cross=0.07991 (sp_self=0.0, of_self=0.00452) | of=('B', -0.36771) sp=('B', -0.62421)
+  [D_vision_multires] D1_vis_320x240_png_nothink         | in=259/259 step=0/0 pfx=1 | p1=0.9621 H=0.1619 | same  Δtop1=0.13059 Δlo=1.505 | KL_cross=0.07358 (sp_self=0.0, of_self=0.0) | of=('B', -0.03868) sp=('B', -0.16927)
+  [D_vision_multires] D2_vis_1280x720_buggy_png_nothink  | in=643/643 step=0/0 pfx=1 | p1=0.899 H=0.3466 | same  Δtop1=0.02457 Δlo=-0.1576 | KL_cross=0.0069 (sp_self=0.0, of_self=0.01764) | of=('B', -0.10645) sp=('B', -0.08796)
+  [D_vision_multires] D3_vis_2000x920_ds5_jpg_nothink    | in=1023/1023 step=0/0 pfx=1 | p1=0.9313 H=0.3155 | same  Δtop1=0.02481 Δlo=-0.5566 | KL_cross=0.0093 (sp_self=0.0, of_self=0.00241) | of=('A', -0.07114) sp=('A', -0.04993)
+  [D_vision_multires] D4_vis_2000x920_ds5_png_nothink    | in=1023/1023 step=0/0 pfx=1 | p1=0.8957 H=0.4456 | same  Δtop1=0.05976 Δlo=-1.002 | KL_cross=0.03139 (sp_self=0.0, of_self=0.00234) | of=('A', -0.11015) sp=('A', -0.04993)
+  [D_vision_multires] D5_vis_2000x920_ds5_png_think_low  | in=1049/1049 step=0/0 pfx=1 | p1=0.9997 H=0.003 | same  Δtop1=3e-05 Δlo=0.0913 | KL_cross=0.0 (sp_self=0.0, of_self=0.0) | of=('1', -0.00033) sp=('1', -0.00036)
+  [D_vision_multires] D6_vis_2560x1440_png_nothink       | in=1033/1033 step=0/0 pfx=1 | p1=0.9624 H=0.1615 | same  Δtop1=0.08865 Δlo=1.2661 | KL_cross=0.04025 (sp_self=0.0, of_self=0.00087) | of=('B', -0.03835) sp=('B', -0.13141)
+
+=== GROUP SUMMARY ===
+{
+  "A_short_text": {
+    "count": 8,
+    "nonsat_count": 2,
+    "top1_flips": 2,
+    "mean_kl_cross": 0.04808,
+    "max_kl_cross": 0.18913,
+    "mean_top1_diff": 0.14874,
+    "max_top1_diff": 0.51529
+  },
+  "B_decode_depth": {
+    "count": 5,
+    "nonsat_count": 3,
+    "top1_flips": 0,
+    "mean_kl_cross": 0.0122,
+    "max_kl_cross": 0.02729,
+    "mean_top1_diff": 0.05812,
+    "max_top1_diff": 0.14047
+  },
+  "C_context_scaling": {
+    "count": 4,
+    "nonsat_count": 3,
+    "top1_flips": 2,
+    "mean_kl_cross": 0.06202,
+    "max_kl_cross": 0.11241,
+    "mean_top1_diff": 0.19554,
+    "max_top1_diff": 0.30809
+  },
+  "D_vision_multires": {
+    "count": 6,
+    "nonsat_count": 2,
+    "top1_flips": 0,
+    "mean_kl_cross": 0.0269,
+    "max_kl_cross": 0.07358,
+    "mean_top1_diff": 0.05474,
+    "max_top1_diff": 0.13059
+  }
+}
+
+Saved -> reports/nonsat_matrix_20261126.json

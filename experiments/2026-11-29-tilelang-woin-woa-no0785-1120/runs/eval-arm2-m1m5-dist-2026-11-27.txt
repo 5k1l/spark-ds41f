@@ -1,0 +1,7 @@
+=== Evaluating [arm2_woin_woa] vs Fresh Official N=22/30 (2026-11-26T21:06:19+0800) & Arm A ===
+  T2_08_nonsat_M1_village_think_max    | top1=['We', -0.50752] lo=-0.6968 (z=-1.19σ, 95CI=True) | KL_ens=0.07895 (ArmA=0.10384, of_P95=0.37662) | |Δlo|=0.8190 (pct=58.87%, of_P95=1.8598) | self_kl=0.000000
+  T2_09_nonsat_M2_window_x_coord       | top1=['const', -0.76755] lo=+0.3528 (z=+0.62σ, 95CI=True) | KL_ens=0.06115 (ArmA=0.17827, of_P95=0.15527) | |Δlo|=0.2562 (pct=28.97%, of_P95=1.1323) | self_kl=0.000000
+  T2_10_nonsat_M3_roof_eave_gap        | top1=['e', -0.50426] lo=+1.2867 (z=-1.19σ, 95CI=True) | KL_ens=0.07494 (ArmA=0.00495, of_P95=0.16367) | |Δlo|=0.7212 (pct=49.35%, of_P95=1.7291) | self_kl=0.000000
+  T2_11_nonsat_M4_vit_buggy3d_png      | top1=['B', -0.08796] lo=+2.3929 (z=+0.60σ, 95CI=True) | KL_ens=0.04653 (ArmA=0.02427, of_P95=0.12767) | |Δlo|=0.2447 (pct=41.13%, of_P95=0.7670) | self_kl=0.000000
+  T2_12_nonsat_M5_roll_step2_decode    | top1=[' C', -0.34143] lo=+0.9306 (z=-0.82σ, 95CI=True) | KL_ens=0.00615 (ArmA=0.02999, of_P95=0.03320) | |Δlo|=0.1771 (pct=43.29%, of_P95=0.5953) | self_kl=0.000000
+Saved -> reports/m1m5_arm2_woin_woa_vs_official_dist_20261126.json

@@ -1,0 +1,118 @@
+From: 5k1l <1873257848@qq.com>
+Date: Thu, 26 Nov 2026 23:38:00 +0800
+Subject: [PATCH 3/3] fix(dsv41): pure-FP32 attention output and inverse RoPE before MXFP8 in sparse_mla.py
+
+Keeps acc_o * L and inverse RoPE in FP32 before direct MXFP8 quantization
+in both extend_body (0 B extra shared memory via T.view aliasing of dead
+Q_shared and KV_shared) and decode_body (2 KiB FP32 O_shared), matching
+official DeepInfer fused_norm_rope_attn_rope_cast with 0 bit diff between
+extend and decode.
+
+Target-base: spark-ds41f:1120 (pending rebase onto 1126 after 0840).
+---
+diff --git a/vllm/models/deepseek_v4_1/tilelang/sparse_mla.py b/vllm/models/deepseek_v4_1/tilelang/sparse_mla.py
+--- a/vllm/models/deepseek_v4_1/tilelang/sparse_mla.py
++++ b/vllm/models/deepseek_v4_1/tilelang/sparse_mla.py
+@@ -73,7 +73,7 @@
+ import torch
+ 
+ from . import pdl, prepare
+-from .gemm import _reference_roundtrip
++from .gemm import _reference_roundtrip, _reference_roundtrip_fp32_to_output
+ 
+ HEAD_DIM = 512
+ ROPE_DIM = 64  # each head's trailing RoPE coordinates
+@@ -123,6 +123,25 @@
+             T.bfloat16, T.ieee_fmaf(first, -sine, second * cosine)
+         )
+     _reference_roundtrip(O_shared, O_shared, X, amax, inv, scale, heads, HEAD_DIM)
++
++
++@T.macro
++def wo_input_fp32_to_output(
++    O_shared_f32, heads_chunk, head_base, row_idx, heads_limit, position, CosSin, X, amax, inv, scale, Output
++):
++    """Pure-FP32 attention output -> FP32 inverse RoPE -> direct MXFP8 BF16 Output store
++    (ZERO intermediate BF16 truncation, matching Official DeepInfer fused_norm_rope_attn_rope_cast)."""
++    half = ROPE_DIM // 2
++    for h, i in T.Parallel(heads_chunk, half):
++        first = O_shared_f32[h, NOPE_DIM + 2 * i]
++        second = O_shared_f32[h, NOPE_DIM + 2 * i + 1]
++        cosine = CosSin[i] if position is None else CosSin[position, i]
++        sine = CosSin[half + i] if position is None else CosSin[position, half + i]
++        O_shared_f32[h, NOPE_DIM + 2 * i] = T.ieee_fmaf(first, cosine, second * sine)
++        O_shared_f32[h, NOPE_DIM + 2 * i + 1] = T.ieee_fmaf(first, -sine, second * cosine)
++    _reference_roundtrip_fp32_to_output(
++        O_shared_f32, Output, row_idx, head_base, heads_limit, X, amax, inv, scale, heads_chunk, HEAD_DIM
++    )
+ 
+ 
+ @tilelang.jit(pass_configs={tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: True})
+@@ -586,10 +605,13 @@
+             L = T.alloc_fragment([block_H], accum_dtype)
+             a = T.alloc_fragment([block_H], accum_dtype)
+             b = T.alloc_fragment([block_H], accum_dtype)
+-            X = T.alloc_fragment([block_H * D // 32, 32], accum_dtype)
+-            amax = T.alloc_fragment([block_H * D // 32], accum_dtype)
+-            inv = T.alloc_fragment([block_H * D // 32], accum_dtype)
+-            scale = T.alloc_fragment([block_H * D // 32], accum_dtype)
++            half_H = block_H // 2
++            Q_f32_lo = T.view(Q_shared, [half_H, D], accum_dtype)
++            KV_f32_hi = T.view(KV_shared, [BI // 2, D], accum_dtype)
++            X = T.alloc_fragment([half_H * D // 32, 32], accum_dtype)
++            amax = T.alloc_fragment([half_H * D // 32], accum_dtype)
++            inv = T.alloc_fragment([half_H * D // 32], accum_dtype)
++            scale = T.alloc_fragment([half_H * D // 32], accum_dtype)
+ 
+             h0 = hb * block_H
+             for h in T.Parallel(block_H):
+@@ -695,14 +717,21 @@
+ 
+                 for h in T.Parallel(block_H):
+                     L[h] = 1.0 / L[h]
+-                # WO-A's input, staged in Q_shared once every warp is done with Q.
++                # Pure-FP32 WO-A input staged in dead Q_shared (lo) + KV_shared (hi): ZERO extra smem!
+                 T.sync_threads()
+                 for h, d in T.Parallel(block_H, D):
+-                    Q_shared[h, d] = T.fmul(acc_o[h, d], L[h])
+-                wo_input(Q_shared, block_H, None, cs_shared, X, amax, inv, scale)
+-                for h, d in T.Parallel(block_H, D):
+-                    if h0 + h < heads:
+-                        Output[row, h0 + h, d] = Q_shared[h, d]
++                    val = T.fmul(acc_o[h, d], L[h])
++                    if h < half_H:
++                        Q_f32_lo[h, d] = val
++                    else:
++                        KV_f32_hi[h - half_H, d] = val
++                T.sync_threads()
++                wo_input_fp32_to_output(
++                    Q_f32_lo, half_H, h0, row, heads, None, cs_shared, X, amax, inv, scale, Output
++                )
++                wo_input_fp32_to_output(
++                    KV_f32_hi, half_H, h0 + half_H, row, heads, None, cs_shared, X, amax, inv, scale, Output
++                )
+             else:
+                 for h, d in T.Parallel(block_H, D):
+                     if h0 + h < heads:
+@@ -871,7 +900,7 @@
+         # Fold the segment partials in order from the sink; store WO-A's input.
+         with T.Kernel(heads, rows, threads=128) as (hc, rc):
+             o = T.alloc_fragment([D], accum_dtype)
+-            O_shared = T.alloc_shared([1, D], dtype)
++            O_shared = T.alloc_shared([1, D], accum_dtype)
+             cs_shared = T.alloc_shared([ROPE_DIM], accum_dtype)
+             X = T.alloc_fragment([D // 32, 32], accum_dtype)
+             amax = T.alloc_fragment([D // 32], accum_dtype)
+@@ -903,9 +932,9 @@
+                 L = 1.0 / L
+                 for d in T.Parallel(D):
+                     O_shared[0, d] = T.fmul(o[d], L)
+-                wo_input(O_shared, 1, None, cs_shared, X, amax, inv, scale)
+-                for d in T.Parallel(D):
+-                    Output[rc, hc, d] = O_shared[0, d]
++                wo_input_fp32_to_output(
++                    O_shared, 1, hc, rc, heads, None, cs_shared, X, amax, inv, scale, Output
++                )
+             else:
+                 for d in T.Parallel(D):
+                     Output[rc, hc, d] = 0

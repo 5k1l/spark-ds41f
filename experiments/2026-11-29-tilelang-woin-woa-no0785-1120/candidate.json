@@ -1,0 +1,10 @@
+{
+  "intended_variable": "Remove three extra intermediate BF16 rounds in TileLang moe.py (revert 0785), gemm.py (WO-A), and sparse_mla.py (wo_input) to match official DeepInfer / tile_kernels FP32->MXFP8",
+  "configuration_delta": {},
+  "source_delta": [
+    "vllm/0001-revert-0785-moe-swiglu-cast-bf16-round.patch",
+    "vllm/0002-woa-fp32-direct-mxfp8-gemm.patch",
+    "vllm/0003-wo-input-fp32-direct-mxfp8-sparse-mla.patch"
+  ],
+  "image_digest": "spark-ds41f:1120-woin-woa-1126-2320 (verified on 1120; rebase onto 1126 pending 0835/0840/0858/0865)"
+}

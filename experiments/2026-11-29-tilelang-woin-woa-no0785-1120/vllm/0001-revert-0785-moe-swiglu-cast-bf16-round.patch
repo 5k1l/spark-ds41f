@@ -1,0 +1,35 @@
+From: 5k1l <1873257848@qq.com>
+Date: Thu, 26 Nov 2026 17:42:00 +0800
+Subject: [PATCH 1/3] fix(dsv41): revert 0785 intermediate BF16 round in TileLang moe.py SwiGLU-to-MXFP8
+
+Removes the two extra FP32 -> BF16 -> FP32 truncations added by 0785
+(long-prefill fused SwiGLU epilogue and decode moe_swiglu_cast) so routed
+MoE SwiGLU quantizes directly from FP32 to MXFP8, matching official
+DeepInfer / tile_kernels.quant.swiglu_forward_and_per_token_cast.
+
+Target-base: spark-ds41f:1120 (pending rebase onto 1126 after 0858/0865).
+---
+diff --git a/vllm/models/deepseek_v4_1/tilelang/moe.py b/vllm/models/deepseek_v4_1/tilelang/moe.py
+--- a/vllm/models/deepseek_v4_1/tilelang/moe.py
++++ b/vllm/models/deepseek_v4_1/tilelang/moe.py
+@@ -832,9 +832,7 @@
+         val_r = -limit_f;
+       }
+     }
+-    const float act = (val_l / (1.0f + expf(-val_l))) * val_r * Weights[out_row];
+-    const bfloat16_t x_bf16 = (bfloat16_t)act;
+-    const float val = (float)x_bf16;
++    const float val = (val_l / (1.0f + expf(-val_l))) * val_r * Weights[out_row];
+     float amax = fabsf(val);
+     #pragma unroll
+     for (int shfl_s = 0; shfl_s < 5; ++shfl_s) {
+@@ -1751,8 +1749,7 @@
+                 T.float32,
+                 init=(val_l / (1.0 + T.exp(-val_l))) * val_r * weight,
+             )
+-            x_bf16[j] = T.cast(val, in_dtype)
+-            x[j] = T.cast(x_bf16[j], T.float32)
++            x[j] = val
+         for j in T.vectorized(2):
+             amax[j] = 0
+         for j in T.unroll(vec):

@@ -1,0 +1,84 @@
+From: 5k1l <1873257848@qq.com>
+Date: Thu, 26 Nov 2026 23:38:00 +0800
+Subject: [PATCH 2/3] fix(dsv41): direct FP32->MXFP8 cast in TileLang gemm.py WO-A decode and prefill
+
+Removes intermediate BF16 rounding before _reference_cast in
+splitk_reduce_cast (WO-A decode) and keeps C_shared in T.float32 in
+fp8w_bf16_gemm_cast (WO-A prefill), matching official DeepInfer
+use_fp8_einsum_output=True. Also adds _reference_roundtrip_fp32_to_output
+for pure-FP32 sparse_mla wo_input.
+
+Target-base: spark-ds41f:1120 (pending rebase onto 1126 after 0835).
+---
+diff --git a/vllm/models/deepseek_v4_1/tilelang/gemm.py b/vllm/models/deepseek_v4_1/tilelang/gemm.py
+--- a/vllm/models/deepseek_v4_1/tilelang/gemm.py
++++ b/vllm/models/deepseek_v4_1/tilelang/gemm.py
+@@ -808,6 +808,32 @@
+         )
+ 
+ 
++@T.macro
++def _reference_roundtrip_fp32_to_output(
++    A_shared_f32, Output, row_idx, head_base, heads_limit, X, amax, inv, scale, block_M, block_K
++):
++    """Quantize FP32 ``A_shared_f32`` ([block_M, block_K]) directly to MXFP8 E4M3*UE8M0
++    and write the exact BF16 values to ``Output[row_idx, head_base + h, d]`` without any
++    intermediate BF16 rounding (matching Official DeepInfer fused_norm_rope_attn_rope_cast)."""
++    blocks = block_K // 32
++    for r, e in T.Parallel(block_M * blocks, 32):
++        X[r, e] = A_shared_f32[r // blocks, (r % blocks) * 32 + e]
++    T.reduce_absmax(X, amax, dim=1)
++    for r in T.Parallel(block_M * blocks):
++        floored = T.max(amax[r], T.float32(_AMAX_FLOOR))
++        bits = T.reinterpret(floored * T.float32(_FP8_MAX_INV), T.uint32)
++        exponent = T.Cast(T.int32, ((bits - T.uint32(1)) >> 23) + T.uint32(1)) - 127
++        inv[r] = T.reinterpret(T.Cast(T.uint32, 127 - exponent) << 23, T.float32)
++        scale[r] = T.reinterpret(T.Cast(T.uint32, 127 + exponent) << 23, T.float32)
++    for r, e in T.Parallel(block_M * blocks, 32):
++        h_out = head_base + r // blocks
++        if h_out < heads_limit:
++            Output[row_idx, h_out, (r % blocks) * 32 + e] = T.Cast(
++                T.bfloat16,
++                T.Cast(T.float32, T.Cast(T.float8_e4m3fn, X[r, e] * inv[r])) * scale[r],
++            )
++
++
+ _CAST_BLOCK_MXFP8_HEADER = r"""
+ #ifndef VLLM_CAST_BLOCK_MXFP8_H_
+ #define VLLM_CAST_BLOCK_MXFP8_H_
+@@ -917,8 +943,6 @@
+                 for r, e in T.Parallel(block_M * blocks, 32):
+                     m = T.min(by * block_M + r // blocks, M - 1)
+                     X[r, e] += P[s, m, bx * 128 + (r % blocks) * 32 + e]
+-            for r, e in T.Parallel(block_M * blocks, 32):
+-                X[r, e] = T.Cast(T.float32, T.Cast(T.bfloat16, X[r, e]))
+             _reference_cast(
+                 X, amax, inv, Q, S, by * block_M, bx * 128, block_M, blocks, M
+             )
+@@ -1130,7 +1154,7 @@
+             W_shared = T.alloc_shared((block_N, block_K), T.float8_e4m3fn)
+             S_shared = T.alloc_shared((block_N // 32, block_K // 32), T.float32)
+             B_shared = T.alloc_shared((block_N, block_K), T.bfloat16)
+-            C_shared = T.alloc_shared((block_M, block_N), T.bfloat16)
++            C_shared = T.alloc_shared((block_M, block_N), T.float32)
+             C_local = T.alloc_fragment((block_M, block_N), T.float32)
+             C_total = T.alloc_fragment(
+                 (block_M, block_N) if shards > 1 else (1, 1), T.float32
+@@ -1153,15 +1177,13 @@
+                                 C_total[i, j] + C_local[i, j],
+                             )
+                         T.clear(C_local)
+-            # The BF16 output tile, as fp8w_bf16_gemm would store it.
++            # Direct FP32 tile -> MXFP8 cast (matching DeepInfer use_fp8_einsum_output=True).
+             if shards > 1:
+                 T.copy(C_total, C_shared)
+             else:
+                 T.copy(C_local, C_shared)
+             for r, e in T.Parallel(block_M * blocks, 32):
+-                X[r, e] = T.Cast(
+-                    T.float32, C_shared[r // blocks, (r % blocks) * 32 + e]
+-                )
++                X[r, e] = C_shared[r // blocks, (r % blocks) * 32 + e]
+             _reference_cast(X, amax, inv, Q, S, by * block_M, n0, block_M, blocks, M)
+ 
+     return gemm_fp8w_bf16_cast

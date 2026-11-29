@@ -1,0 +1,31 @@
+=== T3_04 48K Evaluation [arm2_woin_woa] target=local trials=5 ===
+  GEN arm2_woin_woa_48k_t2  : status=200 stop=end_turn out=19698 th=40625c lines=504 elapsed=303.7s
+  GEN arm2_woin_woa_48k_t1  : status=200 stop=end_turn out=26801 th=61693c lines=467 elapsed=411.2s
+  GEN arm2_woin_woa_48k_t3  : status=200 stop=end_turn out=28160 th=61050c lines=579 elapsed=440.8s
+  GEN arm2_woin_woa_48k_t4  : status=200 stop=end_turn out=18249 th=36113c lines=424 elapsed=259.3s
+  GEN arm2_woin_woa_48k_t5  : status=200 stop=end_turn out=21472 th=43599c lines=400 elapsed=236.9s
+
+=== Running geo_audit_3d.mjs on 5 HTML artifacts ===
+  AUDIT arm2_woin_woa_48k_t1: pass=False rc=0 meshes=313 fails=['courtyard_perimeter_open(N=2.82,S=0.715,W=0.1,E=0.1)']
+  AUDIT arm2_woin_woa_48k_t2: pass=True rc=0 meshes=247 fails=[]
+  AUDIT arm2_woin_woa_48k_t3: pass=True rc=0 meshes=154 fails=[]
+  AUDIT arm2_woin_woa_48k_t4: pass=True rc=0 meshes=201 fails=[]
+  AUDIT arm2_woin_woa_48k_t5: pass=True rc=0 meshes=706 fails=[]
+
+=== T3_04 SUMMARY ===
+{
+  "arm": "arm2_woin_woa",
+  "target": "local",
+  "timestamp": "2026-11-27T01:45:01+0800",
+  "elapsed_s": 674.0,
+  "trials": 5,
+  "valid_html": 5,
+  "geo_audit_full_pass": 4,
+  "geo_audit_full_pass_pct": 80.0,
+  "no_float_or_roof_defect": 5,
+  "hard_defect_rate_pct": 20.0,
+  "mean_output_tokens": 22876.0,
+  "min_output_tokens": 18249,
+  "max_output_tokens": 28160
+}
+Saved -> reports/t304_arm2_woin_woa_geo_20261126.json

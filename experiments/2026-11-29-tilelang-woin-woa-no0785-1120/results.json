@@ -1,0 +1,18 @@
+{
+  "status": "passed_on_1120_pending_1126_rebase",
+  "runs": [
+    "runs/eval-arm2-m1m5-dist-2026-11-27.txt",
+    "runs/eval-arm2-nonsat-2026-11-27.txt",
+    "runs/eval-arm2-t304-2026-11-27.txt"
+  ],
+  "summary": {
+    "m1m5_mean_kl_ens": 0.05354,
+    "m1m5_in_official_95ci": "5/5",
+    "dspark_acceptance_pct": 70.06,
+    "decode_tps_single_stream": 97.1,
+    "decode_tps_aggregate_c8": 211.2,
+    "t304_geo_audit_pass": "4/5 (0/5 roof defects)",
+    "request_failures": 0,
+    "quality_gate": "pass on 1120 (self_kl=0.000000, 5/5 95% CI vs api.deepseek.com); rebase required for 1126"
+  }
+}

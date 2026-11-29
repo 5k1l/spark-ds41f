@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "runs": [
+    "runs/vision-kernel-ablation-2026-11-26.txt"
+  ],
+  "summary": {
+    "ttft_seconds": 0.59,
+    "decode_tps_per_stream": null,
+    "decode_tps_aggregate": null,
+    "minimum_host_mem_available_gib": 14.0,
+    "request_failures": 0,
+    "quality_gate": "pass (SwiGLU 0/844800 bit-identical vs tile_kernels; 32-layer ViT rel_rms 2.444e-2 -> 2.312e-2 with DP; +0.003ms attention cost)"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "intended_variable": "Align TileLang ViT _swiglu with tile_kernels, set TL_ENABLE_FAST_MATH=False on vision attention, and evaluate --mm-encoder-tp-mode data",
+  "configuration_delta": {
+    "serve_args": [
+      "--mm-encoder-tp-mode",
+      "data"
+    ]
+  },
+  "source_delta": [
+    "vllm/0001-fix-dsv41-vision-disable-fast-math-align-swiglu.patch"
+  ],
+  "image_digest": "hotfix-overlay-verified-live-on-4-node-tp4-ring"
+}

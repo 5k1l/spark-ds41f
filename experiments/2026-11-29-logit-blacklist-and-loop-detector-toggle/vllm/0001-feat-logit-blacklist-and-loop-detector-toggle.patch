@@ -1,0 +1,150 @@
+From: 5k1l <1873257848@qq.com>
+Date: Fri, 20 Nov 2026 23:54:34 +0800
+Subject: [PATCH] feat(dsv41): add VLLM_LOGIT_BLACKLIST_TOKEN_IDS and VLLM_THINKING_LOOP_DETECTOR toggles
+
+Adds two backward-compatible runtime environment controls matching official
+DeepInfer evaluation/serving defaults when enabled:
+1. VLLM_LOGIT_BLACKLIST_TOKEN_IDS (default: empty): comma-separated global
+   token IDs masked to -inf per TP vocab shard in LogitsProcessor (e.g.,
+   "0,2,129262,129263,129264" matching DeepInfer/eval/run_eval.py).
+2. VLLM_THINKING_LOOP_DETECTOR (default: "1"): setting "0"/"false"/"no"/"off"
+   disables heuristic detect_thinking_loop() early aborts on structured long
+   reasoning chains.
+
+When both env vars are unset, behavior is 100% unchanged.
+---
+diff --git a/vllm/model_executor/layers/logits_processor.py b/vllm/model_executor/layers/logits_processor.py
+--- a/vllm/model_executor/layers/logits_processor.py
++++ b/vllm/model_executor/layers/logits_processor.py
+@@ -4,6 +4,7 @@
+ 
+ from __future__ import annotations
+ 
++import os
+ from collections.abc import Callable, Sequence
+ from functools import cache
+ from typing import TYPE_CHECKING
+@@ -156,6 +157,21 @@
+         )
+         if lm_head is not None:
+             self.prepare_vocab_projection(lm_head)
++        raw_blacklist = os.environ.get("VLLM_LOGIT_BLACKLIST_TOKEN_IDS", "").strip()
++        self._blacklist_global_ids: tuple[int, ...] = (
++            tuple(
++                sorted(
++                    {
++                        int(tok.strip())
++                        for tok in raw_blacklist.split(",")
++                        if tok.strip()
++                    }
++                )
++            )
++            if raw_blacklist
++            else ()
++        )
++        self._blacklist_local_cache: dict[tuple[int, int, int], tuple[int, ...]] = {}
+ 
+     def prepare_vocab_projection(
+         self,
+@@ -500,6 +516,32 @@
+             embedding_bias.to(self.head_dtype) if embedding_bias is not None else None,
+         )
+ 
++    def _apply_logit_blacklist(
++        self,
++        logits: torch.Tensor,
++        lm_head: VocabParallelEmbedding,
++    ) -> None:
++        if not self._blacklist_global_ids:
++            return
++        shard_indices = getattr(lm_head, "shard_indices", None)
++        if shard_indices is not None:
++            v_start = shard_indices.org_vocab_start_index
++            v_end = shard_indices.org_vocab_end_index
++        else:
++            v_start = 0
++            v_end = logits.shape[-1]
++        cache_key = (v_start, v_end, logits.shape[-1])
++        local_ids = self._blacklist_local_cache.get(cache_key)
++        if local_ids is None:
++            local_ids = tuple(
++                tid - v_start
++                for tid in self._blacklist_global_ids
++                if v_start <= tid < v_end and (tid - v_start) < logits.shape[-1]
++            )
++            self._blacklist_local_cache[cache_key] = local_ids
++        for local_id in local_ids:
++            logits[..., local_id] = float("-inf")
++
+     def _get_logits(
+         self,
+         hidden_states: torch.Tensor,
+@@ -509,6 +551,7 @@
+     ) -> torch.Tensor | None:
+         # Get the logits for the next tokens.
+         logits = self._apply_head(lm_head, hidden_states, embedding_bias)
++        self._apply_logit_blacklist(logits, lm_head)
+         if skip_gather:
+             return logits
+ 
+@@ -541,6 +584,7 @@
+         tp_size = lm_head.tp_size
+ 
+         logits = self._apply_head(lm_head, hidden_states, embedding_bias)
++        self._apply_logit_blacklist(logits, lm_head)
+         if self.soft_cap is not None:
+             logits = torch.tanh(logits / self.soft_cap) * self.soft_cap
+         if self.scale != 1.0:
+@@ -597,6 +641,7 @@
+             )
+ 
+         logits = self._apply_head(lm_head, hidden_states, embedding_bias)
++        self._apply_logit_blacklist(logits, lm_head)
+ 
+         # Mask out padding entries beyond org_vocab_size on this shard.
+         num_pad = lm_head.shard_indices.num_org_vocab_padding
+diff --git a/vllm/v1/core/sched/utils.py b/vllm/v1/core/sched/utils.py
+--- a/vllm/v1/core/sched/utils.py
++++ b/vllm/v1/core/sched/utils.py
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ import contextlib
++import os
+ from collections import Counter
+ from collections.abc import Sequence
+ 
+@@ -346,6 +347,15 @@
+     )
+ 
+ 
++def _heuristic_thinking_loop_detector_enabled() -> bool:
++    return os.environ.get("VLLM_THINKING_LOOP_DETECTOR", "1").strip().lower() not in (
++        "0",
++        "false",
++        "no",
++        "off",
++    )
++
++
+ def check_stop(
+     request: Request,
+     max_model_len: int,
+@@ -408,7 +418,7 @@
+             start_idx=start_idx,
+         ):
+             loop_info = ("custom_repetition", 0, 0)
+-        if loop_info is None:
++        if loop_info is None and _heuristic_thinking_loop_detector_enabled():
+             loop_info = detect_thinking_loop(
+                 request._output_token_ids, start_idx=start_idx
+             )
+@@ -432,6 +442,8 @@
+         request.last_loop_info = ("custom_repetition", 0, 0)
+         return _finish_repetition(request)
+ 
++    if not _heuristic_thinking_loop_detector_enabled():
++        return False
+     if not (thinking_loop_break or request.thinking_loop_breaks > 0):
+         return False
+     loop_info = detect_thinking_loop(request._output_token_ids, start_idx=start_idx)

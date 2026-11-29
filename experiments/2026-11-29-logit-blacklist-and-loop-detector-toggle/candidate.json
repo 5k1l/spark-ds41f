@@ -1,0 +1,13 @@
+{
+  "intended_variable": "Add opt-in VLLM_LOGIT_BLACKLIST_TOKEN_IDS (default empty) and VLLM_THINKING_LOOP_DETECTOR (default 1)",
+  "configuration_delta": {
+    "environment": {
+      "VLLM_LOGIT_BLACKLIST_TOKEN_IDS": "0,2,129262,129263,129264 (opt-in; default empty)",
+      "VLLM_THINKING_LOOP_DETECTOR": "0 (opt-in; default 1)"
+    }
+  },
+  "source_delta": [
+    "vllm/0001-feat-logit-blacklist-and-loop-detector-toggle.patch"
+  ],
+  "image_digest": "hotfix-overlay-verified-live-on-4-node-tp4-ring"
+}

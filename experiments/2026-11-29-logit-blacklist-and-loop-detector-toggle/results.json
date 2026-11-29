@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "runs": [
+    "../2026-11-29-ced-replay-window/runs/ced-2560-parity-2026-11-29.txt"
+  ],
+  "summary": {
+    "repetition_aborts": 0,
+    "request_failures": 0,
+    "decode_tps_aggregate_c8": 211.2,
+    "minimum_host_mem_available_gib": 14.0,
+    "quality_gate": "pass (default bit-identical when unset; 0 repetition aborts and 0 blacklisted emissions over 600K-ctx 172-turn soak)"
+  }
+}

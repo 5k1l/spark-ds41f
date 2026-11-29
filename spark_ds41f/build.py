@@ -1636,6 +1636,15 @@ def command_build_image(args: argparse.Namespace) -> int:
                               TILELANG_BASE_STAGE=tilelang_base_stage(inputs))
         for key, value in build_args.items():
             rendered += ["--build-arg", f"{key}={value}"]
+        mirror = os.environ.get("SPARK_DOCKER_MIRROR", "").strip().rstrip("/")
+        if mirror:
+            rendered += ["--build-arg", f"BUILDKIT_SYNTAX={mirror}/docker/dockerfile:1.7"]
+            base_ref = inputs["base_image"]
+            if base_ref.startswith("docker.io/"):
+                rendered += [
+                    "--build-context",
+                    f"{base_ref}=docker-image://{mirror}/{base_ref.removeprefix('docker.io/')}",
+                ]
         if os.environ.get("GITHUB_TOKEN"):
             rendered += ["--secret", "id=github_token,env=GITHUB_TOKEN"]
         return rendered + [str(context / "empty")]
